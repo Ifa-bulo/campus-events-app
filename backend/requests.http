@@ -1,0 +1,53 @@
+### Get all events
+GET http://localhost:3001/api/events
+
+### Category filter
+GET http://localhost:3001/api/events?category=technology
+
+### Publication filter
+GET http://localhost:3001/api/events?isPublished=true
+
+### Sort and paginate
+GET http://localhost:3001/api/events?sortBy=eventDate&order=asc&page=2&limit=2
+
+### Upcoming events
+GET http://localhost:3001/api/events/upcoming
+
+### Event details
+GET http://localhost:3001/api/events/evt-101
+
+### Missing event
+GET http://localhost:3001/api/events/not-real
+
+### Sessions for event
+GET http://localhost:3001/api/events/evt-101/sessions
+
+### Session under event
+GET http://localhost:3001/api/events/evt-101/sessions/ses-201
+
+### Create event
+POST http://localhost:3001/api/events
+Content-Type: application/json
+
+{
+  "title": "Intro to Cloud Computing",
+  "description": "A beginner-friendly campus workshop.",
+  "location": "Engineering Block, Room 2",
+  "eventDate": "2026-12-04T09:00:00.000Z",
+  "category": "technology",
+  "isPublished": true
+}
+
+
+### Invalid create (missing title)
+POST http://localhost:3001/api/events
+Content-Type: application/json
+
+
+{
+  "description": "A beginner-friendly campus workshop.",
+  "location": "Engineering Block, Room 2",
+  "eventDate": "2026-12-04T09:00:00.000Z",
+  "category": "technology",
+  "isPublished": true
+}
