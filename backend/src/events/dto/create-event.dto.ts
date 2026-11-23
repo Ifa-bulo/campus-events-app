@@ -1,9 +1,10 @@
-import { IsBoolean, IsDateString, IsNotEmpty, IsString } from 'class-validator';
+import { IsBoolean, IsDateString, IsNotEmpty, IsString, MaxLength } from 'class-validator';
+
 export class CreateEventDto {
-  @IsString() @IsNotEmpty() title!: string;
-  @IsString() @IsNotEmpty() description!: string;
-  @IsString() @IsNotEmpty() location!: string;
+  @IsString() @IsNotEmpty() @MaxLength(120) title!: string;
+  @IsString() @IsNotEmpty() @MaxLength(2000) description!: string;
+  @IsString() @IsNotEmpty() @MaxLength(160) location!: string;
   @IsDateString() eventDate!: string;
-  @IsString() @IsNotEmpty() category!: string;
+  @IsString() @IsNotEmpty() @MaxLength(60) category!: string;
   @IsBoolean() isPublished!: boolean;
 }
