@@ -8,7 +8,7 @@ interface AuthenticatedRequest extends Request {
   user: AuthenticatedUser;
 }
 
-/** Policy-aware guard for PATCH /events/:id and PATCH /events/:id/sessions/:sessionId. */
+
 @Injectable()
 export class EventAuthorizationGuard implements CanActivate {
   constructor(private readonly eventsService: EventsService) {}
