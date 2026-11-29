@@ -1,58 +1,87 @@
-# Campus Events — Full-Stack Application with JWT Authentication
+# Campus Events Platform
 
-A full-stack campus events platform built with **NestJS, TypeScript, Next.js and React**. It supports event discovery, event details, sessions, filtering, sorting, pagination, event creation, and a JWT authentication flow.
+A full-stack campus event management platform built with **NestJS, Next.js, React, and TypeScript**. It supports event discovery, event sessions, event creation, JWT authentication, and resource-level authorization based on user roles and event ownership.
 
-## Features
+The  authorization update builds on the existing JWT implementation. It does not introduce a second authentication system.
 
-### Campus events
-- Browse events and upcoming events.
-- View event details and associated sessions.
-- Filter by category, location and publication status.
-- Sort by event date or title; paginate results.
-- Create events after authentication.
-- Six distinct local event images in `frontend/public/images/events`.
+## Key Features
 
-### Authentication (Day 61)
-- Register with email and password.
-- Hash passwords using Argon2id.
-- Reject duplicate email addresses with `409 Conflict`.
-- Login issues a 15-minute access token and 7-day refresh token.
-- Access and refresh tokens use separate secrets and HS256.
-- Refresh tokens are stored only as Argon2 hashes and rotate on refresh.
-- Passport JWT strategy validates Bearer access tokens and attaches the safe user to `req.user`.
-- Global `APP_GUARD` protects routes by default; `@Public()` marks only register, login and refresh public. Event API routes, `/auth/me` and logout require a valid access token.
-- Logout clears the stored refresh-token hash.
-- Swagger UI supports Bearer authentication.
+### Event Management
+- Browse and search events with category, location, and publication filters.
+- Sort and paginate event listings.
+- View event details and related sessions.
+- Create events through authenticated API requests.
+- Update and delete events and sessions with resource ownership enforcement.
+- Students can view published events and their sessions only.
 
-## Project structure
+### Authentication
+- User registration and login.
+- Argon2id password hashing.
+- JWT access and refresh tokens.
+- Refresh-token rotation and hash storage.
+- Global JWT authentication guard with `@Public()` exceptions.
+- Authenticated user information through `/api/auth/me`.
+- Swagger documentation with Bearer token support.
+
+### Authorization (Day 62)
+- `ADMIN` can update any event and session.
+- `ORGANIZER` can view and update only events they own and manage sessions under those events.
+- `STUDENT` can read published events and sessions but cannot create or update events or sessions.
+- Event ownership is taken from `req.user.id`; `organizerId` is never accepted from the request body.
+- Session updates validate that the session belongs to the event in the URL.
+- An organizer accessing another organizer's event receives `404` to conceal resource existence.
+- A student attempting to update an existing resource receives `403`.
+- Authorization is checked in both the policy-aware guard and the service layer.
+
+## Technology Stack
+
+| Area | Technologies |
+|---|---|
+| Frontend | Next.js, React, TypeScript |
+| Backend | NestJS, Node.js, TypeScript |
+| Authentication | JWT, Passport, Argon2id |
+| API documentation | Swagger / OpenAPI |
+| Validation | class-validator, class-transformer |
+| HTTP client | Native Fetch API |
+
+## Project Structure
 
 ```text
 campus-events/
 ├── backend/
 │   ├── src/
-│   │   ├── auth/        # DTOs, service, controller, JWT strategy and guard
-│   │   ├── users/       # in-memory user repository for this exercise
-│   │   ├── events/      # event API and business logic
-│   │   ├── common/      # request middleware and timing interceptor
-│   │   ├── app.module.ts
-│   │   └── main.ts
-│   ├── requests.http
+│   │   ├── auth/                 # JWT authentication
+│   │   ├── users/                # In-memory user repository
+│   │   ├── events/               # Events, sessions and authorization policy
+│   │   │   ├── dto/
+│   │   │   ├── event-policy.ts
+│   │   │   ├── event-authorization.guard.ts
+│   │   │   ├── events.controller.ts
+│   │   │   └── events.service.ts
+│   │   └── common/               # Logger middleware and timing interceptor
+│   ├── requests.http             # API and authorization test cases
 │   └── .env.example
-└── frontend/
-    ├── public/images/events/
-    └── src/
-        ├── app/         # Next.js App Router pages
-        ├── components/
-        ├── services/
-        └── types/
+├── frontend/
+│   ├── public/images/events/     # Local event images
+│   └── src/
+└── README.md
 ```
 
-## Requirements
-- Node.js 20 or later recommended.
-- npm.
-- Two terminals for backend and frontend.
+## Getting Started
 
-## Backend setup
+### Prerequisites
+- Node.js 20 or later
+- npm
+- Git
+
+### 1. Clone the repository
+
+```bash
+git clone <YOUR_GITHUB_REPOSITORY_URL>
+cd campus-events
+```
+
+### 2. Configure and start the backend
 
 ```bash
 cd backend
@@ -60,131 +89,177 @@ npm install
 cp .env.example .env
 ```
 
-Replace both JWT secret placeholders with different, long random values. For example, generate each independently with:
+Set unique secrets in `backend/.env`:
+
+```env
+PORT=3001
+FRONTEND_ORIGIN=http://localhost:3000
+JWT_ACCESS_SECRET=<strong-random-access-secret>
+JWT_REFRESH_SECRET=<different-strong-random-refresh-secret>
+NODE_ENV=development
+DEMO_ROLE_ASSIGNMENTS=admin@campus.test:ADMIN,organizer10@campus.test:ORGANIZER,organizer20@campus.test:ORGANIZER
+```
+
+Generate secrets with:
 
 ```bash
 openssl rand -hex 32
 ```
 
-Never commit `.env` or real secrets.
+Use different values for the access and refresh secrets. The `DEMO_ROLE_ASSIGNMENTS` setting is a local assessment convenience. It is ignored when `NODE_ENV=production`; never use demo role assignment as a production role-management system.
 
-Start the API:
+Start the backend:
 
 ```bash
 npm run start:dev
 ```
 
 API base URL: `http://localhost:3001/api`  
-Swagger: `http://localhost:3001/api/docs`
+Swagger UI: `http://localhost:3001/api/docs`
 
-## Frontend setup
+### 3. Register assessment users
 
-In another terminal:
+Register these four accounts using `POST /api/auth/register` (use your own strong test passwords):
+
+| Email | Assigned role in local development | Sample user ID |
+|---|---|---|
+| `admin@campus.test` | `ADMIN` | `user-1` |
+| `organizer10@campus.test` | `ORGANIZER` | `user-10` |
+| `organizer20@campus.test` | `ORGANIZER` | `user-20` |
+| `student@campus.test` | `STUDENT` | `user-30` |
+
+The roles are assigned by backend environment configuration, not by a client-supplied registration field. Restarting the backend clears the in-memory accounts; register them again after a restart.
+
+### 4. Configure and start the frontend
+
+In a second terminal:
 
 ```bash
 cd frontend
 npm install
 cp .env.local.example .env.local
-npm run dev
 ```
 
-Open `http://localhost:3000`.
-
-Frontend API configuration:
+Set:
 
 ```env
 NEXT_PUBLIC_API_BASE_URL=http://localhost:3001/api
 ```
 
-## Authentication endpoints
+Start the frontend:
 
-| Method | Endpoint | Access | Purpose |
+```bash
+npm run dev
+```
+
+Open `http://localhost:3000`.
+
+## Authorization Rules
+
+| Role | Read events | Create events | Update/delete event/session |
 |---|---|---|---|
-| POST | `/api/auth/register` | Public | Register user |
-| POST | `/api/auth/login` | Public | Verify credentials and issue token pair |
-| POST | `/api/auth/refresh` | Public | Verify and rotate refresh token |
-| GET | `/api/auth/me` | Protected | Return authenticated user |
-| POST | `/api/auth/logout` | Protected | Clear refresh-token hash |
+| `ADMIN` | All events | Yes | Any event/session |
+| `ORGANIZER` | Own events only | Yes | Only own events and their sessions |
+| `STUDENT` | Published events only | No | No |
 
-### Register
+### Ownership and status-code behavior
 
-```json
-{ "email": "student@example.com", "password": "StrongPass123" }
-```
+1. The controller obtains the authenticated principal from `req.user`.
+2. The policy-aware guard loads the target event.
+3. For a session update, the guard verifies that the session exists under the event ID in the URL before checking ownership.
+4. `EventPolicy` evaluates role and ownership.
+5. The service repeats the authorization check immediately before mutation, protecting the business invariant if another code path calls the service directly.
 
-The response returns safe user details only. It never returns `passwordHash` or `refreshHash`. Roles are assigned by the server (`student`); client-submitted roles are rejected by the global validation pipe.
+| Scenario | Expected response |
+|---|---:|
+| Admin updates any existing event/session | `200 OK` |
+| Organizer updates an event/session they own | `200 OK` |
+| Organizer attempts another organizer's event/session | `404 Not Found` |
+| Student attempts to update an existing event/session | `403 Forbidden` |
+| Event or session does not exist | `404 Not Found` |
+| Session ID does not belong to the URL event | `404 Not Found` |
 
-### Login
+Organizers receive only their own events in list/upcoming responses; attempts to fetch another organizer's event are concealed with `404`. Students receive only published events. The `organizerId` property is stored on each event. For newly created events, the service sets it from the authenticated user's ID. The API DTOs do not expose `organizerId` as a client-controlled field.
 
-```json
-{ "email": "student@example.com", "password": "StrongPass123" }
-```
+## API Endpoints
 
-The response contains `user`, `accessToken`, `refreshToken`, `tokenType` and `expiresIn`. Unknown email and incorrect password both return the same `401 Unauthorized` message.
+Base URL: `/api`
 
-### Protected request
+### Authentication
+
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/auth/register` | Public |
+| POST | `/auth/login` | Public |
+| POST | `/auth/refresh` | Public |
+| GET | `/auth/me` | Authenticated |
+| POST | `/auth/logout` | Authenticated |
+
+### Events and Sessions
+
+| Method | Endpoint | Access / rule |
+|---|---|---|
+| GET | `/events` | Authenticated; students receive published events only |
+| GET | `/events/upcoming` | Authenticated; students receive published events only |
+| GET | `/events/:id` | Authenticated; students cannot view unpublished events |
+| GET | `/events/:id/sessions` | Follows parent event visibility |
+| GET | `/events/:id/sessions/:sessionId` | Follows parent event visibility and parent relationship |
+| POST | `/events` | Admin or organizer |
+| PATCH | `/events/:id` | Admin or owning organizer |
+| DELETE | `/events/:id` | Admin or owning organizer |
+| PATCH | `/events/:id/sessions/:sessionId` | Admin or organizer who owns the parent event |
+| DELETE | `/events/:id/sessions/:sessionId` | Admin or organizer who owns the parent event |
+
+Send the access token in the request header:
 
 ```http
 Authorization: Bearer <accessToken>
 ```
 
-### Refresh
+## Testing Authorization
 
-```json
-{ "refreshToken": "<refreshToken>" }
-```
+The file `backend/requests.http` contains request examples for the required cases. Open it in VS Code with the REST Client extension, replace or set the token variables, and execute each request.
 
-A successful refresh issues a new token pair and replaces the stored Argon2 refresh hash. The previous refresh token can no longer be reused.
+The assessment scenarios include:
 
-### Logout
+1. Admin updates `evt-102` — `200`.
+2. Organizer `user-10` updates own event `evt-101` — `200`.
+3. Organizer `user-10` updates `evt-102`, owned by `user-20` — `404`.
+4. Student updates `evt-101` — `403`.
+5. Organizer `user-10` updates session `ses-201` under `evt-101` — `200`.
+6. Organizer `user-10` updates session `ses-203` under `evt-102` — `404`.
+7. Student updates a session — `403`.
+8. A request references a missing event — `404`.
+9. A session ID is paired with the wrong event ID — `404`.
 
-Send `POST /api/auth/logout` with a valid access token. This clears the refresh hash. An already-issued access token remains valid until it expires; immediate access-token revocation would require additional server-side state.
+Use the login endpoint to obtain each account's access token. Save screenshots or export the REST Client/Postman results as assessment evidence.
 
-## Event API
+## Build Verification
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/api/events` | List, filter, sort and paginate events |
-| GET | `/api/events/upcoming` | Upcoming events |
-| GET | `/api/events/:id` | Event details |
-| GET | `/api/events/:id/sessions` | Sessions for an event |
-| GET | `/api/events/:id/sessions/:sessionId` | One session belonging to the event |
-| POST | `/api/events` | Create event (JWT protected) |
-
-The `page-check` route remains as a learning demonstration of `ParseIntPipe`.
-
-## Testing
-
-Use `backend/requests.http` with the VS Code REST Client extension, or use Postman/Thunder Client. Test at least:
-
-1. Register a valid user.
-2. Register the same email again (409).
-3. Register invalid email/password (400).
-4. Submit an extra `roles` field (400).
-5. Login with correct credentials (200).
-6. Login with wrong password and unknown email (same 401).
-7. Call `/auth/me` without a token (401).
-8. Call `/auth/me` with a valid token (200).
-9. Tamper with or expire an access token (401).
-10. Refresh with the current refresh token (200).
-11. Reuse the old refresh token after rotation (401).
-12. Refresh after logout (401).
-
-## Important implementation scope and limitations
-
-- The uploaded project did not contain a database or existing user repository. To keep this assessment runnable without introducing an unrelated database, the user repository is implemented in memory. **Registered users and refresh hashes are lost when the backend restarts.** Replace `UsersService` with your course project's persistent user repository before production.
-- The browser demo stores access and refresh tokens in `localStorage` for straightforward classroom integration. For production, prefer secure, HttpOnly, SameSite cookies for refresh tokens and a considered access-token storage strategy; protect against XSS and CSRF as appropriate.
-- This is an educational assessment implementation, not a production identity platform.
-- Do not put secrets in `NEXT_PUBLIC_` variables or commit `.env`.
-
-## Build checks
+Backend:
 
 ```bash
-# Backend
 cd backend
 npm run build
+```
 
-# Frontend
+Frontend:
+
+```bash
 cd frontend
 npm run build
 ```
+
+## Current Limitations and Production Considerations
+
+- Events, sessions, users, and refresh-token hashes are held in memory. They are lost when the backend restarts.
+- The demo role assignment uses local environment configuration. A production application should use persisted roles and a controlled administrative role-management workflow.
+- The frontend demo stores tokens in `localStorage`. A production design should use a hardened token-storage approach, commonly HttpOnly, Secure, SameSite cookies for refresh tokens.
+- Logout invalidates the stored refresh token; an already-issued access token remains valid until its short expiry.
+- Production deployment should add a persistent database, automated unit/integration tests, rate limiting, audit logging, and security review.
+
+## Learning Outcomes
+
+This project demonstrates full-stack development, REST API design, NestJS modules and services, JWT authentication, role-based authorization, resource ownership policies, service-level business invariants, DTO validation, middleware, guards, interceptors, and frontend/API integration.
+
+**Project status:** Educational project / active development.

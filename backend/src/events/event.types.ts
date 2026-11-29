@@ -6,6 +6,7 @@ export interface EventRecord {
   eventDate: string;
   category: string;
   isPublished: boolean;
+  organizerId: string;
 }
 export interface SessionRecord {
   id: string;

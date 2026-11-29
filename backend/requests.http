@@ -1,55 +1,106 @@
 @baseUrl = http://localhost:3001/api
-@accessToken = paste-access-token-here
-@refreshToken = paste-refresh-token-here
+@adminToken = REPLACE_WITH_ADMIN_ACCESS_TOKEN
+@organizer10Token = REPLACE_WITH_ORGANIZER_USER_10_ACCESS_TOKEN
+@organizer20Token = REPLACE_WITH_ORGANIZER_USER_20_ACCESS_TOKEN
+@studentToken = REPLACE_WITH_STUDENT_ACCESS_TOKEN
 
-### Register (public)
+### Register demo ADMIN (role comes from backend .env, never request body)
 POST {{baseUrl}}/auth/register
 Content-Type: application/json
 
-{ "email": "student@example.com", "password": "StrongPass123" }
+{ "email": "admin@campus.test", "password": "ChangeThisPassword123!" }
 
-### Duplicate registration -> 409
+### Register demo ORGANIZER user-10
 POST {{baseUrl}}/auth/register
 Content-Type: application/json
 
-{ "email": "student@example.com", "password": "StrongPass123" }
+{ "email": "organizer10@campus.test", "password": "ChangeThisPassword123!" }
 
-### Login (public)
+### Register demo ORGANIZER user-20
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{ "email": "organizer20@campus.test", "password": "ChangeThisPassword123!" }
+
+### Register demo STUDENT
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{ "email": "student@campus.test", "password": "ChangeThisPassword123!" }
+
+### Login example: copy accessToken into the matching token variable above
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
-{ "email": "student@example.com", "password": "StrongPass123" }
+{ "email": "organizer10@campus.test", "password": "ChangeThisPassword123!" }
 
-### Current user (protected)
-GET {{baseUrl}}/auth/me
-Authorization: Bearer {{accessToken}}
-
-### Refresh and rotate tokens (public)
-POST {{baseUrl}}/auth/refresh
+### ADMIN: update any event (expected 200)
+PATCH {{baseUrl}}/events/evt-102
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
-{ "refreshToken": "{{refreshToken}}" }
+{ "title": "Campus Innovation Forum - Updated by Admin" }
 
-### Logout (protected)
-POST {{baseUrl}}/auth/logout
-Authorization: Bearer {{accessToken}}
+### ORGANIZER user-10: update own event evt-101 (expected 200)
+PATCH {{baseUrl}}/events/evt-101
+Authorization: Bearer {{organizer10Token}}
+Content-Type: application/json
 
-### Protected route without token -> 401
-GET {{baseUrl}}/auth/me
+{ "location": "Engineering Block - Room 5" }
 
-### Event listing (public)
+### ORGANIZER user-10: update user-20 event evt-102 (expected 404)
+PATCH {{baseUrl}}/events/evt-102
+Authorization: Bearer {{organizer10Token}}
+Content-Type: application/json
+
+{ "title": "Unauthorized change" }
+
+### STUDENT: update an existing event (expected 403)
+PATCH {{baseUrl}}/events/evt-101
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{ "title": "Student cannot change this" }
+
+### ORGANIZER user-10: update session under own event evt-101 (expected 200)
+PATCH {{baseUrl}}/events/evt-101/sessions/ses-201
+Authorization: Bearer {{organizer10Token}}
+Content-Type: application/json
+
+{ "room": "Engineering Lab 2" }
+
+### ORGANIZER user-10: update session under user-20 event evt-102 (expected 404)
+PATCH {{baseUrl}}/events/evt-102/sessions/ses-203
+Authorization: Bearer {{organizer10Token}}
+Content-Type: application/json
+
+{ "room": "Unauthorized room" }
+
+### STUDENT: update a session (expected 403)
+PATCH {{baseUrl}}/events/evt-101/sessions/ses-201
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{ "room": "Student cannot change this" }
+
+### Any authenticated role: missing event (expected 404)
+PATCH {{baseUrl}}/events/evt-missing
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "title": "Missing" }
+
+### Any authenticated role: session belongs to a different event (expected 404)
+PATCH {{baseUrl}}/events/evt-101/sessions/ses-203
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "room": "Wrong parent event" }
+
+### STUDENT: only published events are returned
 GET {{baseUrl}}/events
+Authorization: Bearer {{studentToken}}
 
-### Create event (protected)
-POST {{baseUrl}}/events
-Authorization: Bearer {{accessToken}}
-Content-Type: application/json
-
-{
-  "title": "Intro to Cloud Computing",
-  "description": "A beginner-friendly campus workshop.",
-  "location": "Engineering Block, Room 2",
-  "eventDate": "2026-12-04T09:00:00.000Z",
-  "category": "technology",
-  "isPublished": true
-}
+### STUDENT: unpublished event is concealed (expected 404)
+GET {{baseUrl}}/events/evt-104
+Authorization: Bearer {{studentToken}}
