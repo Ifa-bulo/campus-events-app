@@ -1,50 +1,52 @@
-### Get all events
-GET http://localhost:3001/api/events
+@baseUrl = http://localhost:3001/api
+@accessToken = paste-access-token-here
+@refreshToken = paste-refresh-token-here
 
-### Category filter
-GET http://localhost:3001/api/events?category=technology
+### Register (public)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
 
-### Publication filter
-GET http://localhost:3001/api/events?isPublished=true
+{ "email": "student@example.com", "password": "StrongPass123" }
 
-### Sort and paginate
-GET http://localhost:3001/api/events?sortBy=eventDate&order=asc&page=2&limit=2
+### Duplicate registration -> 409
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
 
-### Upcoming events
-GET http://localhost:3001/api/events/upcoming
+{ "email": "student@example.com", "password": "StrongPass123" }
 
-### Event details
-GET http://localhost:3001/api/events/evt-101
+### Login (public)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
 
-### Missing event
-GET http://localhost:3001/api/events/not-real
+{ "email": "student@example.com", "password": "StrongPass123" }
 
-### Sessions for event
-GET http://localhost:3001/api/events/evt-101/sessions
+### Current user (protected)
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{accessToken}}
 
-### Session under event
-GET http://localhost:3001/api/events/evt-101/sessions/ses-201
+### Refresh and rotate tokens (public)
+POST {{baseUrl}}/auth/refresh
+Content-Type: application/json
 
-### Create event
-POST http://localhost:3001/api/events
+{ "refreshToken": "{{refreshToken}}" }
+
+### Logout (protected)
+POST {{baseUrl}}/auth/logout
+Authorization: Bearer {{accessToken}}
+
+### Protected route without token -> 401
+GET {{baseUrl}}/auth/me
+
+### Event listing (public)
+GET {{baseUrl}}/events
+
+### Create event (protected)
+POST {{baseUrl}}/events
+Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
   "title": "Intro to Cloud Computing",
-  "description": "A beginner-friendly campus workshop.",
-  "location": "Engineering Block, Room 2",
-  "eventDate": "2026-12-04T09:00:00.000Z",
-  "category": "technology",
-  "isPublished": true
-}
-
-
-### Invalid create (missing title)
-POST http://localhost:3001/api/events
-Content-Type: application/json
-
-
-{
   "description": "A beginner-friendly campus workshop.",
   "location": "Engineering Block, Room 2",
   "eventDate": "2026-12-04T09:00:00.000Z",

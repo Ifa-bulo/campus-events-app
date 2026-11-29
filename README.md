@@ -1,97 +1,85 @@
-# Campus Events
+# Campus Events — Full-Stack Application with JWT Authentication
 
-A full-stack campus event discovery and management application built with **NestJS**, **TypeScript**, and **Next.js**. Browse campus events, filter and sort listings, explore event sessions, and create events through a responsive web interface backed by a REST API.
-
+A full-stack campus events platform built with **NestJS, TypeScript, Next.js and React**. It supports event discovery, event details, sessions, filtering, sorting, pagination, event creation, and a JWT authentication flow.
 
 ## Features
 
-### Frontend
-- Responsive event discovery dashboard and event cards
-- Event details and session browsing
-- Create-event form with validation and feedback
-- Search by event title
-- Filter by category, location, and publication status
-- Sorting and pagination
-- Loading, error, empty, and not-found states
-- Six distinct local event images for seeded events
-- Next.js App Router and React; API requests use the Fetch API
+### Campus events
+- Browse events and upcoming events.
+- View event details and associated sessions.
+- Filter by category, location and publication status.
+- Sort by event date or title; paginate results.
+- Create events after authentication.
+- Six distinct local event images in `frontend/public/images/events`.
 
+### Authentication (Day 61)
+- Register with email and password.
+- Hash passwords using Argon2id.
+- Reject duplicate email addresses with `409 Conflict`.
+- Login issues a 15-minute access token and 7-day refresh token.
+- Access and refresh tokens use separate secrets and HS256.
+- Refresh tokens are stored only as Argon2 hashes and rotate on refresh.
+- Passport JWT strategy validates Bearer access tokens and attaches the safe user to `req.user`.
+- Global `APP_GUARD` protects routes by default; `@Public()` marks only register, login and refresh public. Event API routes, `/auth/me` and logout require a valid access token.
+- Logout clears the stored refresh-token hash.
+- Swagger UI supports Bearer authentication.
 
-### Backend
-- NestJS REST API with controller/service/module separation
-- In-memory event and session data (no database required for this exercise)
-- Event listing, upcoming events, event details, and session endpoints
-- Filtering, sorting, and pagination for event listing
-- DTO-based create-event validation with `class-validator`
-- Global `ValidationPipe` (`whitelist` and `transform`)
-- Request logging middleware
-- Optional API-key guard for event creation
-- Timing interceptor for request execution duration
-- `ParseIntPipe` demonstration endpoint
-
-
-## Tech Stack
-
-| Area | Technologies |
-|---|---|
-| Frontend | Next.js, React, TypeScript, Fetch API |
-| Backend | NestJS, TypeScript, Node.js, Express |
-| Validation | `class-validator`, `class-transformer`, NestJS Pipes |
-| Request lifecycle | Middleware, Guards, Interceptors, Pipes |
-| Data | In-memory seed data |
-
-
-## Project Structure
+## Project structure
 
 ```text
 campus-events/
 ├── backend/
 │   ├── src/
-│   │   ├── common/              # Middleware, guard, interceptor
-│   │   ├── events/             # Event API, service, DTOs, sessions
+│   │   ├── auth/        # DTOs, service, controller, JWT strategy and guard
+│   │   ├── users/       # in-memory user repository for this exercise
+│   │   ├── events/      # event API and business logic
+│   │   ├── common/      # request middleware and timing interceptor
 │   │   ├── app.module.ts
 │   │   └── main.ts
-│   ├── .env.example
-│   └── README.md
-├── frontend/
-│   ├── public/images/events/    # Local event artwork
-│   ├── src/                    # Next.js application
-│   └── .env.local.example
-└── README.md
+│   ├── requests.http
+│   └── .env.example
+└── frontend/
+    ├── public/images/events/
+    └── src/
+        ├── app/         # Next.js App Router pages
+        ├── components/
+        ├── services/
+        └── types/
 ```
-
 
 ## Requirements
+- Node.js 20 or later recommended.
+- npm.
+- Two terminals for backend and frontend.
 
-- Node.js and npm (a current LTS release recommended)
-- Git
-- Two terminal windows for running frontend and backend concurrently
-
-
-## Getting Started
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/YOUR_USERNAME/campus-events-app.git
-cd campus-events-app
-```
-
-### 2. Run the backend
+## Backend setup
 
 ```bash
 cd backend
 npm install
 cp .env.example .env
+```
+
+Replace both JWT secret placeholders with different, long random values. For example, generate each independently with:
+
+```bash
+openssl rand -hex 32
+```
+
+Never commit `.env` or real secrets.
+
+Start the API:
+
+```bash
 npm run start:dev
 ```
 
-Backend base URL: `http://localhost:3001`  
-API prefix: `http://localhost:3001/api`
+API base URL: `http://localhost:3001/api`  
+Swagger: `http://localhost:3001/api/docs`
 
-### 3. Run the frontend
-Open a second terminal from the repository root:
+## Frontend setup
 
+In another terminal:
 
 ```bash
 cd frontend
@@ -100,161 +88,103 @@ cp .env.local.example .env.local
 npm run dev
 ```
 
-Frontend URL: `http://localhost:3000`
+Open `http://localhost:3000`.
 
-The frontend API URL is configured in `frontend/.env.local`:
-
+Frontend API configuration:
 
 ```env
 NEXT_PUBLIC_API_BASE_URL=http://localhost:3001/api
 ```
 
-If your backend runs on a different port or host, update this value and restart Next.js.
+## Authentication endpoints
 
+| Method | Endpoint | Access | Purpose |
+|---|---|---|---|
+| POST | `/api/auth/register` | Public | Register user |
+| POST | `/api/auth/login` | Public | Verify credentials and issue token pair |
+| POST | `/api/auth/refresh` | Public | Verify and rotate refresh token |
+| GET | `/api/auth/me` | Protected | Return authenticated user |
+| POST | `/api/auth/logout` | Protected | Clear refresh-token hash |
 
-## API Reference
-
-Base URL: `http://localhost:3001/api`
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/events` | List events; supports filtering, sorting, and pagination |
-| `GET` | `/events/upcoming` | List upcoming events |
-| `GET` | `/events/:id` | Get event details |
-| `GET` | `/events/:id/sessions` | List sessions for an event |
-| `GET` | `/events/:id/sessions/:sessionId` | Get a specific session belonging to an event |
-| `GET` | `/events/page-check?page=2` | Demonstrate `ParseIntPipe` |
-| `POST` | `/events` | Create an event; validates request body and optionally checks API key |
-
-
-### Event list query parameters
-
-The list endpoint supports query options implemented by the API, including category, location, publication status, sorting, and pagination. Example:
-
-
-```http
-GET /api/events?category=technology&page=1&limit=5&sortBy=eventDate&order=asc
-```
-
-The service applies filtering, sorting, then pagination. The response includes the items and pagination metadata.
-
-### Create event
-
-`POST /api/events`
-
-Example request body:
+### Register
 
 ```json
-{
-  "title": "Intro to Cloud Computing",
-  "description": "A beginner-friendly campus workshop.",
-  "location": "Engineering Block, Room 2",
-  "eventDate": "2026-12-04T09:00:00.000Z",
-  "category": "technology",
-  "isPublished": true
-}
+{ "email": "student@example.com", "password": "StrongPass123" }
 ```
 
-Validation errors return `400 Bad Request`. When the optional API key is configured, a missing or incorrect key returns `401 Unauthorized`.
+The response returns safe user details only. It never returns `passwordHash` or `refreshHash`. Roles are assigned by the server (`student`); client-submitted roles are rejected by the global validation pipe.
 
+### Login
 
-## Module 4: NestJS Request Lifecycle
-
-This project demonstrates the following backend concepts:
-
-
-| Component | Responsibility | Implemented example |
-|---|---|---|
-| Middleware | Runs early; inspects/logs requests | HTTP method, URL, response status |
-| Guard | Controls whether a request can proceed | Optional API-key check on event creation |
-| Interceptor | Wraps handler execution | Logs request execution time |
-| Pipe | Validates or transforms input | DTO validation and `ParseIntPipe` |
-| Controller | Maps routes to operations | Event and session endpoints |
-| Service | Executes application logic | In-memory event/session operations |
-
-
-### Optional API-key guard
-
-To enable the demo guard for `POST /api/events`, set `CLASSROOM_API_KEY` in `backend/.env`:
-
-```env
-CLASSROOM_API_KEY=replace-with-a-local-demo-key
-PORT=3001
+```json
+{ "email": "student@example.com", "password": "StrongPass123" }
 ```
 
-Send the key in the request header:
+The response contains `user`, `accessToken`, `refreshToken`, `tokenType` and `expiresIn`. Unknown email and incorrect password both return the same `401 Unauthorized` message.
 
+### Protected request
 
 ```http
-x-api-key: replace-with-a-local-demo-key
+Authorization: Bearer <accessToken>
 ```
 
-Leave `CLASSROOM_API_KEY` blank to run the frontend locally without the demo key requirement. **This guard is a learning example, not production authentication. Do not expose secrets in frontend code.**
+### Refresh
 
+```json
+{ "refreshToken": "<refreshToken>" }
+```
+
+A successful refresh issues a new token pair and replaces the stored Argon2 refresh hash. The previous refresh token can no longer be reused.
+
+### Logout
+
+Send `POST /api/auth/logout` with a valid access token. This clears the refresh hash. An already-issued access token remains valid until it expires; immediate access-token revocation would require additional server-side state.
+
+## Event API
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/events` | List, filter, sort and paginate events |
+| GET | `/api/events/upcoming` | Upcoming events |
+| GET | `/api/events/:id` | Event details |
+| GET | `/api/events/:id/sessions` | Sessions for an event |
+| GET | `/api/events/:id/sessions/:sessionId` | One session belonging to the event |
+| POST | `/api/events` | Create event (JWT protected) |
+
+The `page-check` route remains as a learning demonstration of `ParseIntPipe`.
 
 ## Testing
 
-### Check the API
+Use `backend/requests.http` with the VS Code REST Client extension, or use Postman/Thunder Client. Test at least:
+
+1. Register a valid user.
+2. Register the same email again (409).
+3. Register invalid email/password (400).
+4. Submit an extra `roles` field (400).
+5. Login with correct credentials (200).
+6. Login with wrong password and unknown email (same 401).
+7. Call `/auth/me` without a token (401).
+8. Call `/auth/me` with a valid token (200).
+9. Tamper with or expire an access token (401).
+10. Refresh with the current refresh token (200).
+11. Reuse the old refresh token after rotation (401).
+12. Refresh after logout (401).
+
+## Important implementation scope and limitations
+
+- The uploaded project did not contain a database or existing user repository. To keep this assessment runnable without introducing an unrelated database, the user repository is implemented in memory. **Registered users and refresh hashes are lost when the backend restarts.** Replace `UsersService` with your course project's persistent user repository before production.
+- The browser demo stores access and refresh tokens in `localStorage` for straightforward classroom integration. For production, prefer secure, HttpOnly, SameSite cookies for refresh tokens and a considered access-token storage strategy; protect against XSS and CSRF as appropriate.
+- This is an educational assessment implementation, not a production identity platform.
+- Do not put secrets in `NEXT_PUBLIC_` variables or commit `.env`.
+
+## Build checks
 
 ```bash
-curl http://localhost:3001/api/events
-curl http://localhost:3001/api/events/upcoming
-curl http://localhost:3001/api/events/page-check?page=2
+# Backend
+cd backend
+npm run build
+
+# Frontend
+cd frontend
+npm run build
 ```
-
-Invalid integer input should be rejected:
-
-```bash
-curl 'http://localhost:3001/api/events/page-check?page=abc'
-```
-
-### Test create-event validation
-
-Submit the example JSON above to `POST /api/events`. Then try invalid data (for example an empty title or invalid date) and confirm the API returns `400 Bad Request`.
-
-
-## Scripts
-
-### Backend (`backend/`)
-
-| Command | Description |
-|---|---|
-| `npm run start` | Start NestJS |
-| `npm run start:dev` | Start NestJS in watch mode |
-| `npm run build` | Build the backend |
-
-
-### Frontend (`frontend/`)
-
-| Command | Description |
-|---|---|
-| `npm run dev` | Run Next.js development server |
-| `npm run build` | Build frontend for production |
-| `npm run start` | Start production server after build |
-
-
-## Data and Limitations
-
-- Events and sessions are stored in memory; data resets when the backend restarts.
-- This project is an educational implementation and does not include a persistent database.
-- The API-key guard is a demonstration of NestJS guards, not a substitute for real authentication and authorization.
-- Configure environment variables locally; do not commit `.env` or `.env.local` files.
-
-
-## Submission / Demonstration Checklist
-
-- [ ] Start backend and frontend successfully
-- [ ] Browse the events dashboard and confirm all six event images render
-- [ ] Filter, search, sort, and paginate events
-- [ ] Open event details and session pages
-- [ ] Create a valid event
-- [ ] Confirm invalid event payload returns `400`
-- [ ] Confirm invalid `page` query returns `400`
-- [ ] Confirm request logs and timing appear in backend terminal
-- [ ] If enabled, test the API-key guard with missing and valid keys
-- [ ] Capture API testing evidence/screenshots
-
-
-## License
-
-This repository is an educational project. Add a license file if you intend to distribute or reuse it publicly.
