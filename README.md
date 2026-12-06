@@ -1,75 +1,212 @@
-# Campus Events Platform
+# Campus Fair | Campus Events Platform
 
-A full-stack campus event management platform built with **NestJS, Next.js, React, and TypeScript**. It supports event discovery, event sessions, event creation, JWT authentication, and resource-level authorization based on user roles and event ownership.
+A full-stack campus event management application built with **Next.js, React, TypeScript, NestJS, and Socket.IO**. The backend provides JWT authentication, resource-level authorization, event/session management, optional poster uploads and email notifications, API rate limiting, and authenticated real-time event updates.
 
-The  authorization update builds on the existing JWT implementation. It does not introduce a second authentication system.
+This repository extends the existing Campus Events project to implement the seven-page **Campus Fair API Authorization Architecture** assignment and adds WebSocket functionality as an additional feature.
 
-## Key Features
+## Contents
 
-### Event Management
-- Browse and search events with category, location, and publication filters.
-- Sort and paginate event listings.
-- View event details and related sessions.
-- Create events through authenticated API requests.
-- Update and delete events and sessions with resource ownership enforcement.
-- Students can view published events and their sessions only.
+- [Features](#features)
+- [Technology](#technology)
+- [Architecture](#architecture)
+- [Authorization model](#authorization-model)
+- [REST API](#rest-api)
+- [WebSocket API](#websocket-api)
+- [Run locally](#run-locally)
+- [Test the authorization rules](#test-the-authorization-rules)
+- [Environment variables](#environment-variables)
+- [Project structure](#project-structure)
+- [Security notes and limitations](#security-notes-and-limitations)
+
+## Features
+
+### Authentication and authorization
+- JWT access and refresh tokens, password hashing, and authenticated user context.
+- Three roles: `ADMIN`, `ORGANIZER`, and `STUDENT`.
+- Event ownership enforced using `req.user.id === event.organizerId`.
+- Session authorization inherited from the parent event.
+- Separate role-level and resource-level checks.
+- `403 Forbidden` for a signed-in student attempting a write operation.
+- `404 Not Found` when an organizer attempts to access another organizer's event.
+- Server-controlled ownership on event creation. `organizerId` is never accepted from the request body.
+
+### Events and sessions
+- Browse, search, filter, sort, and paginate events.
+- View event details and sessions according to publication and ownership rules.
+- Create events as an administrator or organizer.
+- Update and delete events and sessions with service-level policy enforcement.
+- Validate that a session belongs to the event ID in the URL.
+
+### Additional capabilities
+- Authenticated Socket.IO namespace for live event and session updates.
+- Event poster upload using JPEG/PNG, a 5 MB limit, server-generated filenames, and signature checks.
+- Private poster access through an authorization-checked endpoint.
+- Optional SMTP email notification when an administrator updates another organizer's event.
+- Global API rate limiting, stricter login/write/upload limits, request IDs, and structured request timing logs.
+- Swagger API documentation.
+
+## Technology
+
+| Layer | Stack |
+|---|---|
+| Frontend | Next.js 15, React 19, TypeScript |
+| Backend | NestJS 10, Node.js, TypeScript |
+| Real-time | Socket.IO 4, NestJS WebSocket Gateway |
+| Authentication | JWT, Passport, Argon2id |
+| Validation | class-validator, class-transformer |
+| API docs | Swagger / OpenAPI |
+| Rate limiting | @nestjs/throttler |
+| Email | Nodemailer (optional SMTP configuration) |
+| Upload | Multer memory storage, server-side file signature validation |
+
+## Architecture
+
+The HTTP request pipeline is:
+
+1. Global throttling.
+2. Request ID middleware and request logging.
+3. Existing JWT authentication guard.
+4. Route-level `RolesGuard` for coarse role restrictions.
+5. `EventAuthorizationGuard` for route resource checks.
+6. DTO validation through the global `ValidationPipe`.
+7. Controller delegates to one service method.
+8. Service reloads the resource and repeats the policy check before mutation.
+9. Gateway publishes the successful update to authorized event-room subscribers.
+
+The controller does not implement ownership rules. `EventPolicy` is a reusable decision layer, and the service remains the final authority for business invariants even if it is called outside an HTTP controller.
+
+## Authorization model
+
+| Action | ADMIN | ORGANIZER | STUDENT |
+|---|---|---|---|
+| Create event | Allowed | Allowed; becomes owner | `403` |
+| View published event and sessions | Allowed | Allowed | Allowed |
+| View unpublished event | Allowed | Own events only | `404` |
+| Update/delete event | Any event | Own events only | `403` |
+| Create/update/delete session | Any event | Sessions under own events only | `403` |
+| Upload event poster | Any event | Own events only | `403` |
+
+### Ownership and HTTP responses
+
+Ownership is established only from the authenticated principal: `req.user.id` is compared with the event's server-stored `organizerId`. A client cannot claim ownership by sending an `organizerId` in a request body.
+
+- **403** means the authenticated role is not permitted to perform that action. For example, students cannot update events.
+- **404** means the resource does not exist or is intentionally hidden from the caller. An organizer who requests another organizer's event receives the same `404` response as a missing event.
+- **401** means authentication is missing or invalid.
+- **429** means the client exceeded a configured rate limit.
+
+### Where checks live
+
+- `Roles` decorator and `RolesGuard`: route-level role gate. They do not query events or decide ownership.
+- `EventPolicy`: pure `canManage`, `canView`, and assertion methods.
+- `EventAuthorizationGuard`: early HTTP resource gate for protected event/session routes.
+- `EventsService`: repeats the ownership check before every protected mutation and validates the session-parent relationship.
+- `JwtAuthGuard`: existing JWT authentication; it is reused, not replaced.
+
+For a session update, the API finds the parent event, finds the session under that event ID, checks the parent event's ownership, and only then applies allowed DTO fields. A session ID belonging to a different event is concealed with `404`.
+
+## REST API
+
+Base URL: `http://localhost:3001/api`
 
 ### Authentication
-- User registration and login.
-- Argon2id password hashing.
-- JWT access and refresh tokens.
-- Refresh-token rotation and hash storage.
-- Global JWT authentication guard with `@Public()` exceptions.
-- Authenticated user information through `/api/auth/me`.
-- Swagger documentation with Bearer token support.
 
-### Authorization (Day 62)
-- `ADMIN` can update any event and session.
-- `ORGANIZER` can view and update only events they own and manage sessions under those events.
-- `STUDENT` can read published events and sessions but cannot create or update events or sessions.
-- Event ownership is taken from `req.user.id`; `organizerId` is never accepted from the request body.
-- Session updates validate that the session belongs to the event in the URL.
-- An organizer accessing another organizer's event receives `404` to conceal resource existence.
-- A student attempting to update an existing resource receives `403`.
-- Authorization is checked in both the policy-aware guard and the service layer.
+| Method | Route | Access |
+|---|---|---|
+| POST | `/auth/register` | Public |
+| POST | `/auth/login` | Public, 5 requests / 60 seconds |
+| POST | `/auth/refresh` | Public |
+| GET | `/auth/me` | Authenticated |
+| POST | `/auth/logout` | Authenticated |
 
-## Technology Stack
+### Events and sessions
 
-| Area | Technologies |
-|---|---|
-| Frontend | Next.js, React, TypeScript |
-| Backend | NestJS, Node.js, TypeScript |
-| Authentication | JWT, Passport, Argon2id |
-| API documentation | Swagger / OpenAPI |
-| Validation | class-validator, class-transformer |
-| HTTP client | Native Fetch API |
+| Method | Route | Access |
+|---|---|---|
+| GET | `/events` | Authenticated; filtered by visibility |
+| GET | `/events/upcoming` | Authenticated; filtered by visibility |
+| GET | `/events/:id` | Published, owner, or admin |
+| GET | `/events/:id/sessions` | Same visibility as parent event |
+| GET | `/events/:id/sessions/:sessionId` | Same visibility and parent check |
+| POST | `/events` | Admin or organizer |
+| PATCH | `/events/:id` | Admin or owning organizer |
+| DELETE | `/events/:id` | Admin or owning organizer |
+| PATCH | `/events/:id/sessions/:sessionId` | Admin or owning organizer |
+| DELETE | `/events/:id/sessions/:sessionId` | Admin or owning organizer |
+| POST | `/events/:id/poster` | Admin or owning organizer; multipart field `file` |
+| GET | `/events/:id/poster` | Published event, owner, or admin |
+| GET | `/health` | Public; excluded from throttling |
 
-## Project Structure
+Send the access token as:
 
-```text
-campus-events/
-├── backend/
-│   ├── src/
-│   │   ├── auth/                 # JWT authentication
-│   │   ├── users/                # In-memory user repository
-│   │   ├── events/               # Events, sessions and authorization policy
-│   │   │   ├── dto/
-│   │   │   ├── event-policy.ts
-│   │   │   ├── event-authorization.guard.ts
-│   │   │   ├── events.controller.ts
-│   │   │   └── events.service.ts
-│   │   └── common/               # Logger middleware and timing interceptor
-│   ├── requests.http             # API and authorization test cases
-│   └── .env.example
-├── frontend/
-│   ├── public/images/events/     # Local event images
-│   └── src/
-└── README.md
+```http
+Authorization: Bearer <accessToken>
 ```
 
-## Getting Started
+Swagger UI: `http://localhost:3001/api/docs`
+
+## WebSocket API
+
+The real-time gateway uses Socket.IO at:
+
+```text
+ws://localhost:3001/events
+```
+
+The client must authenticate during the Socket.IO handshake with the JWT access token:
+
+```ts
+import { io } from 'socket.io-client';
+
+const socket = io('http://localhost:3001/events', {
+  transports: ['websocket'],
+  auth: { token: accessToken },
+});
+
+socket.on('connection:ready', (user) => {
+  console.log('Connected as', user.userId);
+});
+
+socket.emit('event:join', { eventId: 'evt-101' });
+
+socket.on('event:updated', (event) => {
+  // Refresh or update the event view.
+});
+
+socket.on('session:updated', (session) => {
+  // Refresh or update the session view.
+});
+
+socket.on('events:changed', (change) => {
+  // Optional broad notification for event-list refresh.
+});
+```
+
+### Client-to-server messages
+
+| Message | Payload | Behavior |
+|---|---|---|
+| `event:join` | `{ eventId: string }` | Joins the event room only if the authenticated user may view that event |
+| `event:leave` | `{ eventId: string }` | Leaves the event room |
+
+### Server-to-client messages
+
+| Message | Payload |
+|---|---|
+| `connection:ready` | Authenticated user ID and roles |
+| `event:updated` | Updated event, sent to its event room |
+| `session:updated` | Updated session, sent to its parent event room |
+| `events:changed` | Event-list change notification |
+| `exception` | Authentication or room-access error |
+
+The gateway verifies the JWT and resolves the user on connection. Room subscription uses the same `EventPolicy.canView` decision as HTTP event visibility. An unauthenticated or invalid-token connection is disconnected. The backend emits update messages only after the REST service has completed a successful update.
+
+Frontend helper functions are available in `frontend/src/services/realtimeService.ts`. They are provided as a reusable service for event pages to subscribe when a live view is needed; the existing page layouts are preserved.
+
+## Run locally
 
 ### Prerequisites
+
 - Node.js 20 or later
 - npm
 - Git
@@ -81,7 +218,7 @@ git clone <YOUR_GITHUB_REPOSITORY_URL>
 cd campus-events
 ```
 
-### 2. Configure and start the backend
+### 2. Start the backend
 
 ```bash
 cd backend
@@ -89,48 +226,36 @@ npm install
 cp .env.example .env
 ```
 
-Set unique secrets in `backend/.env`:
-
-```env
-PORT=3001
-FRONTEND_ORIGIN=http://localhost:3000
-JWT_ACCESS_SECRET=<strong-random-access-secret>
-JWT_REFRESH_SECRET=<different-strong-random-refresh-secret>
-NODE_ENV=development
-DEMO_ROLE_ASSIGNMENTS=admin@campus.test:ADMIN,organizer10@campus.test:ORGANIZER,organizer20@campus.test:ORGANIZER
-```
-
-Generate secrets with:
+Set unique secrets in `backend/.env`. Generate secure values with:
 
 ```bash
 openssl rand -hex 32
 ```
 
-Use different values for the access and refresh secrets. The `DEMO_ROLE_ASSIGNMENTS` setting is a local assessment convenience. It is ignored when `NODE_ENV=production`; never use demo role assignment as a production role-management system.
+Use different values for `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`.
 
-Start the backend:
+Start the API:
 
 ```bash
 npm run start:dev
 ```
 
-API base URL: `http://localhost:3001/api`  
-Swagger UI: `http://localhost:3001/api/docs`
+Backend URL: `http://localhost:3001`
 
-### 3. Register assessment users
+### 3. Register the assessment users
 
-Register these four accounts using `POST /api/auth/register` (use your own strong test passwords):
+Register the following accounts using `POST /api/auth/register`. Use your own strong test passwords.
 
-| Email | Assigned role in local development | Sample user ID |
+| Email | Local development role | Expected demo ID |
 |---|---|---|
 | `admin@campus.test` | `ADMIN` | `user-1` |
 | `organizer10@campus.test` | `ORGANIZER` | `user-10` |
 | `organizer20@campus.test` | `ORGANIZER` | `user-20` |
 | `student@campus.test` | `STUDENT` | `user-30` |
 
-The roles are assigned by backend environment configuration, not by a client-supplied registration field. Restarting the backend clears the in-memory accounts; register them again after a restart.
+The roles are assigned by the backend's local `DEMO_ROLE_ASSIGNMENTS` environment variable. They are not accepted from registration input and are disabled in production. Since this project currently uses in-memory users, register the accounts again after restarting the backend.
 
-### 4. Configure and start the frontend
+### 4. Start the frontend
 
 In a second terminal:
 
@@ -144,9 +269,10 @@ Set:
 
 ```env
 NEXT_PUBLIC_API_BASE_URL=http://localhost:3001/api
+NEXT_PUBLIC_WS_URL=http://localhost:3001/events
 ```
 
-Start the frontend:
+Run:
 
 ```bash
 npm run dev
@@ -154,112 +280,114 @@ npm run dev
 
 Open `http://localhost:3000`.
 
-## Authorization Rules
+## Test the authorization rules
 
-| Role | Read events | Create events | Update/delete event/session |
-|---|---|---|---|
-| `ADMIN` | All events | Yes | Any event/session |
-| `ORGANIZER` | Own events only | Yes | Only own events and their sessions |
-| `STUDENT` | Published events only | No | No |
-
-### Ownership and status-code behavior
-
-1. The controller obtains the authenticated principal from `req.user`.
-2. The policy-aware guard loads the target event.
-3. For a session update, the guard verifies that the session exists under the event ID in the URL before checking ownership.
-4. `EventPolicy` evaluates role and ownership.
-5. The service repeats the authorization check immediately before mutation, protecting the business invariant if another code path calls the service directly.
-
-| Scenario | Expected response |
-|---|---:|
-| Admin updates any existing event/session | `200 OK` |
-| Organizer updates an event/session they own | `200 OK` |
-| Organizer attempts another organizer's event/session | `404 Not Found` |
-| Student attempts to update an existing event/session | `403 Forbidden` |
-| Event or session does not exist | `404 Not Found` |
-| Session ID does not belong to the URL event | `404 Not Found` |
-
-Organizers receive only their own events in list/upcoming responses; attempts to fetch another organizer's event are concealed with `404`. Students receive only published events. The `organizerId` property is stored on each event. For newly created events, the service sets it from the authenticated user's ID. The API DTOs do not expose `organizerId` as a client-controlled field.
-
-## API Endpoints
-
-Base URL: `/api`
-
-### Authentication
-
-| Method | Endpoint | Access |
-|---|---|---|
-| POST | `/auth/register` | Public |
-| POST | `/auth/login` | Public |
-| POST | `/auth/refresh` | Public |
-| GET | `/auth/me` | Authenticated |
-| POST | `/auth/logout` | Authenticated |
-
-### Events and Sessions
-
-| Method | Endpoint | Access / rule |
-|---|---|---|
-| GET | `/events` | Authenticated; students receive published events only |
-| GET | `/events/upcoming` | Authenticated; students receive published events only |
-| GET | `/events/:id` | Authenticated; students cannot view unpublished events |
-| GET | `/events/:id/sessions` | Follows parent event visibility |
-| GET | `/events/:id/sessions/:sessionId` | Follows parent event visibility and parent relationship |
-| POST | `/events` | Admin or organizer |
-| PATCH | `/events/:id` | Admin or owning organizer |
-| DELETE | `/events/:id` | Admin or owning organizer |
-| PATCH | `/events/:id/sessions/:sessionId` | Admin or organizer who owns the parent event |
-| DELETE | `/events/:id/sessions/:sessionId` | Admin or organizer who owns the parent event |
-
-Send the access token in the request header:
-
-```http
-Authorization: Bearer <accessToken>
-```
-
-## Testing Authorization
-
-The file `backend/requests.http` contains request examples for the required cases. Open it in VS Code with the REST Client extension, replace or set the token variables, and execute each request.
-
-The assessment scenarios include:
-
-1. Admin updates `evt-102` — `200`.
-2. Organizer `user-10` updates own event `evt-101` — `200`.
-3. Organizer `user-10` updates `evt-102`, owned by `user-20` — `404`.
-4. Student updates `evt-101` — `403`.
-5. Organizer `user-10` updates session `ses-201` under `evt-101` — `200`.
-6. Organizer `user-10` updates session `ses-203` under `evt-102` — `404`.
-7. Student updates a session — `403`.
-8. A request references a missing event — `404`.
-9. A session ID is paired with the wrong event ID — `404`.
-
-Use the login endpoint to obtain each account's access token. Save screenshots or export the REST Client/Postman results as assessment evidence.
-
-## Build Verification
-
-Backend:
+Run automated policy tests:
 
 ```bash
 cd backend
-npm run build
+npm test
 ```
 
-Frontend:
+Build the backend:
 
 ```bash
-cd frontend
 npm run build
 ```
 
-## Current Limitations and Production Considerations
+Build the frontend:
 
-- Events, sessions, users, and refresh-token hashes are held in memory. They are lost when the backend restarts.
-- The demo role assignment uses local environment configuration. A production application should use persisted roles and a controlled administrative role-management workflow.
-- The frontend demo stores tokens in `localStorage`. A production design should use a hardened token-storage approach, commonly HttpOnly, Secure, SameSite cookies for refresh tokens.
-- Logout invalidates the stored refresh token; an already-issued access token remains valid until its short expiry.
-- Production deployment should add a persistent database, automated unit/integration tests, rate limiting, audit logging, and security review.
+```bash
+cd ../frontend
+npm run build
+```
 
-## Learning Outcomes
+### Required manual API test matrix
 
-This project demonstrates full-stack development, REST API design, NestJS modules and services, JWT authentication, role-based authorization, resource ownership policies, service-level business invariants, DTO validation, middleware, guards, interceptors, and frontend/API integration.
+Use four different registered users and their own access tokens. The seed events and sessions include:
 
-**Project status:** Educational project / active development.
+- `evt-101`, owned by `user-10`
+- `evt-102`, owned by `user-20`
+- `ses-201` and `ses-202`, under `evt-101`
+- `ses-203` and `ses-204`, under `evt-102`
+
+| # | Request scenario | Expected |
+|---|---|---:|
+| 1 | Admin updates `evt-102` | `200` |
+| 2 | Organizer `user-10` updates own `evt-101` | `200` |
+| 3 | Organizer `user-10` updates `evt-102` | `404` |
+| 4 | Student updates `evt-101` | `403` |
+| 5 | Organizer `user-10` updates `ses-201` under `evt-101` | `200` |
+| 6 | Organizer `user-10` updates `ses-203` under `evt-102` | `404` |
+| 7 | Student updates a session | `403` |
+| 8 | Allowed role requests a missing event | `404` |
+| 9 | Session ID is paired with the wrong event ID | `404` |
+
+Additional feature checks:
+
+- Upload a valid JPEG/PNG poster to an owned event.
+- Verify a 10 MB file is rejected and a renamed executable is rejected.
+- Verify a poster for an unpublished event is not visible to a student.
+- Make six login attempts within one minute; the sixth should be throttled.
+- Update an organizer's event as admin and verify the configured SMTP sandbox receives one notification.
+- Connect a student socket and verify joining a published event succeeds while joining an unpublished event fails.
+- Update an event/session over REST and verify the subscribed room receives the corresponding WebSocket update.
+
+**Evidence note:** Automated unit tests are included for the policy decisions. The HTTP and WebSocket scenarios above are manual verification steps; capture your own Postman/REST Client screenshots and test results when running the application. No test screenshots or external SMTP delivery are represented as already completed.
+
+## Environment variables
+
+| Variable | Purpose |
+|---|---|
+| `PORT` | Backend HTTP port (default `3001`) |
+| `FRONTEND_ORIGIN` | Allowed frontend origin for HTTP and Socket.IO |
+| `JWT_ACCESS_SECRET` | Access-token signing/verification secret |
+| `JWT_REFRESH_SECRET` | Refresh-token secret |
+| `NODE_ENV` | Runtime environment |
+| `DEMO_ROLE_ASSIGNMENTS` | Local-only email-to-role assignments |
+| `SMTP_HOST` | Optional SMTP server |
+| `SMTP_PORT` | SMTP port (default `587`) |
+| `SMTP_USER` | SMTP username |
+| `SMTP_PASS` | SMTP password |
+| `SMTP_FROM` | Optional sender address |
+| `NEXT_PUBLIC_API_BASE_URL` | Frontend REST API URL |
+| `NEXT_PUBLIC_WS_URL` | Frontend Socket.IO namespace URL |
+
+## Project structure
+
+```text
+campus-events/
+├── backend/
+│   ├── src/
+│   │   ├── auth/                 # JWT authentication and role guards
+│   │   ├── common/               # Request logging and timing
+│   │   ├── events/               # Events, sessions, policy, REST and gateway
+│   │   ├── health/               # Health endpoint
+│   │   ├── mail/                 # Optional SMTP notifications
+│   │   └── users/                # In-memory user repository
+│   ├── requests.http
+│   └── .env.example
+├── frontend/
+│   ├── public/images/events/
+│   └── src/
+│       ├── app/
+│       ├── components/
+│       ├── services/             # REST, auth and WebSocket clients
+│       └── types/
+└── README.md
+```
+
+## Security notes and limitations
+
+- **In-memory data:** events, sessions, users, and refresh-token hashes are stored in memory. They reset when the backend restarts. A persistent database is needed for production.
+- **WebSocket scaling:** the current Socket.IO gateway uses the default in-process adapter. Multi-instance deployment needs a shared adapter such as Redis.
+- **Token storage:** the existing frontend stores access and refresh tokens in `localStorage` for this learning project. A production design should use hardened cookie-based refresh-token storage and review XSS/CSRF protections.
+- **Upload validation:** the API checks allowed MIME types and JPEG/PNG file signatures, limits files to 5 MB, and generates filenames. Production should also consider image decoding/re-encoding, malware scanning, storage outside the application host, and quotas.
+- **SMTP:** email is optional. If SMTP is not configured, the event update still succeeds and a warning is logged. Use a sandbox inbox for development.
+- **Rate limiting:** the default throttler uses in-memory counters. A shared store is needed across multiple backend instances. Configure trusted proxy handling when deploying behind a reverse proxy.
+- **Demo roles:** `DEMO_ROLE_ASSIGNMENTS` is a local assessment convenience only and is ignored in production.
+
+## Assignment alignment
+
+This implementation follows the supplied Campus Fair Architecture document: role and ownership rules, event and session parent relationship, service-level policy checks, the 403/404 distinction, and the requested README explanation. Poster upload, email, and throttling are the document's additional sections. Authenticated WebSocket event updates are an extra project enhancement.
+

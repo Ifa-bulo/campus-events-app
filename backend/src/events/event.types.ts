@@ -7,6 +7,7 @@ export interface EventRecord {
   category: string;
   isPublished: boolean;
   organizerId: string;
+  posterFile?: string;
 }
 export interface SessionRecord {
   id: string;

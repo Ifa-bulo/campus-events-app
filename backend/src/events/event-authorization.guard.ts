@@ -1,4 +1,9 @@
-import { CanActivate, ExecutionContext, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+} from '@nestjs/common';
 import { Request } from 'express';
 import { AuthenticatedUser } from '../auth/interfaces/jwt-payload.interface';
 import { EventsService } from './events.service';
@@ -8,27 +13,35 @@ interface AuthenticatedRequest extends Request {
   user: AuthenticatedUser;
 }
 
-
 @Injectable()
 export class EventAuthorizationGuard implements CanActivate {
   constructor(private readonly eventsService: EventsService) {}
 
-  canActivate(context: ExecutionContext): boolean {
-const request = context.switchToHttp().getRequest();
-const { id, sessionId } = request.params as {
-  id: string;
-  sessionId?: string;
-};
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
 
-if (!id) {
-  throw new NotFoundException('Event not found');
-}
+    const id = Array.isArray(request.params.id)
+      ? request.params.id[0]
+      : request.params.id;
 
-const event = this.eventsService.findOne(id);
+    const sessionId = Array.isArray(request.params.sessionId)
+      ? request.params.sessionId[0]
+      : request.params.sessionId;
 
-if (sessionId) {
-  this.eventsService.findSession(id, sessionId);
-}
+    if (!id) {
+      throw new BadRequestException('Invalid event ID');
+    }
+
+    const event = await this.eventsService.findOne(id);
+
+    if (!event) {
+      throw new BadRequestException('Event not found');
+    }
+
+    if (sessionId) {
+      await this.eventsService.findSession(id, sessionId);
+    }
+
     EventPolicy.assertCanManage(request.user, event);
     return true;
   }
