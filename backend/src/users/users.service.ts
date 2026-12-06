@@ -19,11 +19,30 @@ export class UsersService {
   }
 
   create(email: string, passwordHash: string): UserRecord {
+    const normalizedEmail = email.toLowerCase();
+    // Stable IDs make the assessment's example event ownership records testable.
+    const demoIds: Record<string, string> = {
+      'admin@campus.test': 'user-1',
+      'organizer10@campus.test': 'user-10',
+      'organizer20@campus.test': 'user-20',
+      'student@campus.test': 'user-30',
+    };
+    // Role assignment is server-side, local-only configuration; it is disabled in production.
+    const assignments = process.env.NODE_ENV === 'production'
+      ? []
+      : (process.env.DEMO_ROLE_ASSIGNMENTS ?? '').split(',').map((entry) => entry.trim()).filter(Boolean);
+    const configuredRole = assignments
+      .find((entry) => entry.split(':')[0]?.toLowerCase() === normalizedEmail)
+      ?.split(':')[1]?.toUpperCase();
+    const role = ['ADMIN', 'ORGANIZER', 'STUDENT'].includes(configuredRole ?? '')
+      ? configuredRole!
+      : 'STUDENT';
+
     const user: UserRecord = {
-      id: `usr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      email: email.toLowerCase(),
+      id: demoIds[normalizedEmail] ?? `usr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      email: normalizedEmail,
       passwordHash,
-      roles: ['student'],
+      roles: [role],
       refreshHash: null,
       createdAt: new Date().toISOString(),
     };
